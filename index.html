@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>黑膠派對猜歌機</title>
+  <!-- PWA 全螢幕與主畫面圖示設定 -->
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#E05A47">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="黑膠猜歌機">
+  <link rel="apple-touch-icon" href="icon.png">
+
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- ==========================================
+       畫面 1：待機大廳（選設備、出題模式、挑戰規則）
+  ========================================== -->
+  <section id="lobbyScreen" class="lobby-screen">
+    <div class="lobby-card">
+      <div style="display:flex; justify-content:flex-end; margin-bottom:-16px;">
+        <button class="cat-btn" id="openLeaderboardLobbyBtn">🏆 榮譽榜</button>
+      </div>
+
+      <div class="lobby-vinyl">
+        <div class="lobby-vinyl-label">
+          <div class="lobby-vinyl-hole"></div>
+        </div>
+      </div>
+
+      <h1 class="lobby-title">VINYL PARTY</h1>
+      <p class="lobby-subtitle">黑膠派對猜歌機 · 準備好開始了嗎？</p>
+
+      <!-- 選項一：設備模式 -->
+      <div class="option-group">
+        <div class="option-label">1. 選擇遊玩設備</div>
+        <div class="option-grid" id="deviceOptions">
+          <button class="option-btn selected" data-value="single">
+            <span class="opt-icon">💻</span>
+            <span class="opt-title">單一設備遊玩</span>
+            <span class="opt-desc">大家一起看大螢幕搶答</span>
+          </button>
+          <button class="option-btn" data-value="mobile">
+            <span class="opt-icon">📱</span>
+            <span class="opt-title">串聯手機互動</span>
+            <span class="opt-desc">手機可發送音效與彈幕</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 選項二：出題模式 -->
+      <div class="option-group">
+        <div class="option-label">2. 選擇出題模式</div>
+        <div class="option-grid option-grid-3" id="modeOptions">
+          <button class="option-btn" data-value="song">
+            <span class="opt-icon">🎧</span>
+            <span class="opt-title">猜歌名</span>
+          </button>
+          <button class="option-btn" data-value="lyrics">
+            <span class="opt-icon">🎤</span>
+            <span class="opt-title">接歌詞</span>
+          </button>
+          <button class="option-btn selected" data-value="mixed">
+            <span class="opt-icon">🎲</span>
+            <span class="opt-title">混合挑戰</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 選項三：挑戰規則 -->
+      <div class="option-group">
+        <div class="option-label">3. 選擇挑戰規則</div>
+        <div class="option-grid option-grid-3" id="ruleOptions">
+          <button class="option-btn selected" data-value="endless">
+            <span class="opt-icon">♾️</span>
+            <span class="opt-title">無盡模式</span>
+          </button>
+          <button class="option-btn" data-value="race">
+            <span class="opt-icon">🏁</span>
+            <span class="opt-title">競賽模式</span>
+          </button>
+          <button class="option-btn" data-value="party">
+            <span class="opt-icon">⏱️</span>
+            <span class="opt-title">派對模式</span>
+          </button>
+        </div>
+
+        <!-- 競賽模式設定：目標分數 -->
+        <div class="rule-setting d-none" id="raceSetting">
+          <span>🏆 率先達到</span>
+          <input type="number" id="targetScoreInput" class="rule-input" value="10" min="1" max="99">
+          <span>分的隊伍獲勝！</span>
+        </div>
+
+        <!-- 派對模式設定：限時分鐘 -->
+        <div class="rule-setting d-none" id="partySetting">
+          <span>⏱️ 限時</span>
+          <input type="number" id="partyMinutesInput" class="rule-input" value="5" min="1" max="60">
+          <span>分鐘內最高分獲勝！</span>
+        </div>
+      </div>
+
+      <button class="btn btn-primary start-btn" id="startGameBtn">▶ 開始派對</button>
+    </div>
+  </section>
+
+  <!-- ==========================================
+       畫面 2：選擇主題分類或歌手挑戰
+  ========================================== -->
+  <section id="setupScreen" class="lobby-screen d-none">
+    <div class="lobby-card setup-card">
+      <div class="setup-header">
+        <button class="cat-btn" id="backToLobbyFromSetupBtn">← 返回設定</button>
+        <span class="setup-step">STEP 2 / 2</span>
+      </div>
+
+      <h2 class="setup-title">這回合想聽什麼？</h2>
+      <p class="lobby-subtitle">點擊主題分類自動撈歌，或直接輸入歌手名開啟專屬挑戰</p>
+
+      <div class="option-group">
+        <div class="option-label">🎵 精選主題曲庫</div>
+        <div class="category-grid" id="setupCategoryGrid">
+          <button class="category-card-btn" data-category="all">
+            <span class="opt-icon">🌟</span>
+            <span class="opt-title">全部歌曲</span>
+          </button>
+          <button class="category-card-btn" data-category="華語經典">
+            <span class="opt-icon">💿</span>
+            <span class="opt-title">華語經典</span>
+          </button>
+          <button class="category-card-btn" data-category="KTV必點">
+            <span class="opt-icon">🎤</span>
+            <span class="opt-title">KTV 必點</span>
+          </button>
+          <button class="category-card-btn" data-category="動漫神曲">
+            <span class="opt-icon">⚡</span>
+            <span class="opt-title">動漫神曲</span>
+          </button>
+          <button class="category-card-btn" data-category="K-POP">
+            <span class="opt-icon">💜</span>
+            <span class="opt-title">K-POP</span>
+          </button>
+          <button class="category-card-btn" data-category="西洋金曲">
+            <span class="opt-icon">🌎</span>
+            <span class="opt-title">西洋金曲</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="setup-divider"><span>或是</span></div>
+
+      <div class="option-group">
+        <div class="option-label">🔥 歌星專屬挑戰（無限曲庫）</div>
+        <div class="setup-artist-search">
+          <input type="text" id="artistInput" class="artist-input setup-input" placeholder="輸入任意歌手（如：周杰倫、泰勒絲、NewJeans）">
+          <button class="btn btn-primary setup-search-btn" id="artistSearchBtn">🔍 開始挑戰</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==========================================
+       畫面 3：猜歌主舞台（左計分｜中大黑膠｜右題目）
+  ========================================== -->
+  <div id="gameScreen" class="game-screen d-none">
+    <header class="top-bar">
+      <div class="logo">● VINYL PARTY</div>
+      <div class="top-right">
+        <div class="match-status-badge" id="matchStatusBadge">♾️ 無盡模式</div>
+        <button class="cat-btn finish-btn" id="finishMatchBtn">🏆 結算</button>
+        <div class="room-badge d-none" id="roomBadge" title="點擊顯示 QR Code">手機連線房號：<strong>----</strong>（0 人已連線）</div>
+        <button class="cat-btn shuffle-btn" id="shuffleBtn">🔀 洗牌</button>
+        <button class="cat-btn pool-btn" id="poolExpandBtn">⚡ 歌手池加歌</button>
+        <button class="cat-btn" id="changeCategoryBtn">🎵 換曲庫</button>
+        <button class="cat-btn" id="backToLobbyBtn">🏠 回大廳</button>
+      </div>
+    </header>
+
+    <main class="stage">
+      <!-- 左側：動態分組計分板 -->
+      <aside class="scoreboard">
+        <div class="scoreboard-title">SCOREBOARD</div>
+        <div class="team-list" id="teamList"></div>
+        <button class="btn-add-team" id="addTeamBtn">+ 新增隊伍</button>
+      </aside>
+
+      <!-- 正中央：放大版扁平黑膠唱片機 -->
+      <section class="turntable-container">
+        <div class="turntable">
+          <div class="vinyl" id="vinyl">
+            <div class="groove groove-1"></div>
+            <div class="groove groove-2"></div>
+            <div class="groove groove-3"></div>
+            <div class="label">
+              <img id="albumCover" class="album-cover hidden" alt="專輯封面">
+              <div class="spindle"></div>
+            </div>
+          </div>
+          <div class="tonearm" id="tonearm">
+            <div class="tonearm-base"></div>
+            <div class="tonearm-stick"></div>
+            <div class="tonearm-head"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 右側：題目與播放控制區 -->
+      <section class="quiz-card">
+        <div class="timer-wrapper">
+          <div class="timer-header">
+            <span class="tag" id="questionTag">載入中...</span>
+            <span class="timer-text" id="timerText">15s</span>
+          </div>
+          <div class="timer-track">
+            <div class="timer-fill" id="timerFill"></div>
+          </div>
+        </div>
+
+        <div class="lyrics-box">
+          <p class="lyric-prev" id="lyricPrev"></p>
+          <p class="lyric-target hidden" id="answerBox"></p>
+        </div>
+
+        <div class="song-info hidden" id="songInfo"></div>
+
+        <div class="controls">
+          <button class="btn btn-primary" id="playBtn">▶ 播放音樂</button>
+          <button class="btn btn-secondary" id="revealBtn">👀 揭曉答案</button>
+        </div>
+
+        <button class="btn btn-next" id="nextBtn">下一題 ➔</button>
+      </section>
+    </main>
+
+    <!-- 底部 iTunes 著作權警示標語 -->
+    <footer class="copyright-footer">
+      ※ 本遊戲試聽音檔與專輯封面皆串接自 Apple iTunes Search API，歌詞來源為 LRCLIB；所有音樂著作權均歸原創作者與唱片公司所有，僅供私人派對娛樂使用，請勿用於商業用途。
+    </footer>
+  </div>
+
+  <!-- 彈幕飄過圖層 -->
+  <div id="danmakuLayer" class="danmaku-layer"></div>
+
+  <!-- 搶答成功全螢幕提示視窗 -->
+  <div id="buzzerOverlay" class="buzzer-overlay d-none">
+    <div class="buzzer-modal">
+      <div class="buzzer-avatar" id="buzzerAvatar">🎧</div>
+      <div class="buzzer-team" id="buzzerTeam">紅磚隊</div>
+      <div class="buzzer-name" id="buzzerName">玩家 搶答成功！</div>
+      <div class="buzzer-actions">
+        <button class="btn btn-correct" id="correctBuzzerBtn">✅ 答對！幫這隊 +1 分</button>
+        <button class="btn btn-secondary" id="closeBuzzerBtn">❌ 答錯 / 繼續遊戲</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 頒獎結算視窗 -->
+  <div id="victoryOverlay" class="buzzer-overlay d-none">
+    <div class="buzzer-modal victory-modal">
+      <div class="buzzer-avatar">🏆</div>
+      <div class="victory-title" id="victoryTitle">恭喜紅磚隊獲勝！</div>
+      <div class="victory-subtitle" id="victorySubtitle">競賽模式 · 華語經典</div>
+      <div class="victory-ranks" id="victoryRanks"></div>
+      <div class="victory-actions">
+        <button class="btn btn-primary" id="playAgainBtn">🔄 再來一局</button>
+        <button class="btn btn-secondary" id="viewBoardAfterWinBtn">🏆 看榮譽榜</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 榮譽榜（總排行＋類別排行）視窗 -->
+  <div id="leaderboardOverlay" class="buzzer-overlay d-none">
+    <div class="buzzer-modal leaderboard-modal">
+      <div class="lb-header">
+        <h2 class="lb-title">🏆 VINYL PARTY 榮譽榜</h2>
+        <button class="cat-btn" id="closeLeaderboardBtn">✕ 關閉</button>
+      </div>
+
+      <div class="lb-tabs" id="lbCategoryTabs">
+        <button class="lb-tab active" data-cat="ALL">🌟 總排行榜</button>
+        <button class="lb-tab" data-cat="全部隨機">全部隨機</button>
+        <button class="lb-tab" data-cat="華語經典">華語經典</button>
+        <button class="lb-tab" data-cat="KTV必點">KTV 必點</button>
+        <button class="lb-tab" data-cat="動漫神曲">動漫神曲</button>
+        <button class="lb-tab" data-cat="K-POP">K-POP</button>
+        <button class="lb-tab" data-cat="西洋金曲">西洋金曲</button>
+        <button class="lb-tab" data-cat="專屬歌手">專屬歌手</button>
+      </div>
+
+      <div class="lb-list" id="leaderboardList"></div>
+
+      <div class="lb-footer">
+        <button class="cat-btn" id="clearRecordsBtn" style="color:var(--accent);">🗑️ 清除所有紀錄</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 手機掃碼 QR Code 視窗 -->
+  <div id="qrOverlay" class="buzzer-overlay d-none">
+    <div class="buzzer-modal qr-modal">
+      <h2 style="font-size:1.5rem; font-weight:900; margin-bottom:8px;">📱 掃碼加入派對</h2>
+      <p style="color:var(--text-sub); font-size:0.9rem; margin-bottom:16px;">用手機相機掃描，自動帶入房號</p>
+      <div class="qr-box">
+        <img id="qrImage" src="" alt="房間 QR Code">
+      </div>
+      <div class="qr-code-text">房號：<strong id="qrRoomCode">----</strong></div>
+      <button class="btn btn-primary" id="closeQrBtn" style="width:100%;">關閉視窗</button>
+    </div>
+  </div>
+
+  <!-- 右下角懸浮操作指引按鈕 -->
+  <button id="helpBtn" class="floating-help-btn" title="操作指引">?</button>
+
+  <!-- 操作指引彈出視窗 -->
+  <div id="helpOverlay" class="buzzer-overlay d-none">
+    <div class="buzzer-modal help-modal">
+      <h2 style="font-size:1.5rem; font-weight:900; margin-bottom:14px;">📖 主持人操作指引</h2>
+      <ul class="help-list">
+        <li><strong>📱 手機連線：</strong>大廳選「串聯手機互動」進場後，點擊右上角<strong>房號膠囊</strong>即可顯示 QR Code 讓玩家掃碼加入。</li>
+        <li><strong>⚡ 曲庫擴充：</strong>覺得題目不夠時，點右上角「歌手池加歌」會自動從該分類撈取不重複新歌。</li>
+        <li><strong>✏️ 動態計分：</strong>左側隊名可直接點擊改字，也能隨時增減隊伍，手機端會即時同步。</li>
+        <li><strong>⌨️ 鍵盤快捷鍵：</strong><br>
+          <code>Space</code> 播放/暫停 · <code>Enter</code> 揭曉答案（搶答時為 +1 分）<br>
+          <code>→</code> 下一題 · <code>Esc</code> 關閉彈出視窗
+        </li>
+      </ul>
+      <button class="btn btn-primary" id="closeHelpBtn" style="width:100%;">我知道了</button>
+    </div>
+  </div>
+
+  <audio id="audioPlayer"></audio>
+  <script src="songs.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>

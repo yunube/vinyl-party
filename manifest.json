@@ -1,0 +1,17 @@
+{
+  "name": "VINYL PARTY 黑膠派對猜歌機",
+  "short_name": "黑膠猜歌機",
+  "description": "復古黑膠風格派對猜歌與接歌詞互動遊戲",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F4F1EA",
+  "theme_color": "#E05A47",
+  "icons": [
+    {
+      "src": "icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

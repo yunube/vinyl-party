@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>VINYL PARTY · 手機遙控器</title>
+  <!-- PWA 全螢幕與主畫面圖示設定（手機遙控器專用） -->
+  <link rel="manifest" href="mobile-manifest.json">
+  <meta name="theme-color" content="#E05A47">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="派對遙控器">
+  <link rel="apple-touch-icon" href="icon.png">
+
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <style>
+    :root {
+      --bg-color: #F4F1EA;
+      --card-color: #FFFFFF;
+      --text-main: #222222;
+      --text-sub: #767676;
+      --accent: #E05A47;
+      --mustard: #E6B333;
+      --forest: #4A7C59;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      background-color: var(--bg-color);
+      color: var(--text-main);
+      font-family: "Noto Sans TC", "PingFang TC", sans-serif;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .app-container {
+      width: 100%;
+      max-width: 420px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--card-color);
+      border: 2.5px solid var(--text-main);
+      border-radius: 24px;
+      padding: 24px 20px;
+    }
+
+    .logo {
+      text-align: center;
+      font-weight: 900;
+      letter-spacing: 2px;
+      font-size: 1.3rem;
+      margin-bottom: 4px;
+    }
+
+    .subtitle {
+      text-align: center;
+      color: var(--text-sub);
+      font-size: 0.9rem;
+      margin-bottom: 20px;
+    }
+
+    .form-group { margin-bottom: 16px; }
+    .form-label { display: block; font-size: 0.9rem; font-weight: 800; margin-bottom: 8px; }
+
+    .text-input {
+      width: 100%;
+      padding: 12px 16px;
+      font-size: 1rem;
+      font-family: inherit;
+      border: 2px solid var(--text-main);
+      border-radius: 14px;
+      background: var(--bg-color);
+      outline: none;
+    }
+    .text-input:focus { border-color: var(--accent); background: #FFF; }
+
+    /* 頭像選擇網格 */
+    .avatar-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+
+    .avatar-btn {
+      font-size: 1.8rem;
+      padding: 10px 0;
+      border: 2px solid var(--text-main);
+      border-radius: 14px;
+      background: var(--bg-color);
+      cursor: pointer;
+      transition: transform 0.1s ease;
+    }
+    .avatar-btn.selected {
+      background: var(--text-main);
+      transform: scale(1.05);
+    }
+
+    .btn-primary {
+      width: 100%;
+      padding: 16px;
+      font-size: 1.1rem;
+      font-weight: 800;
+      color: #FFF;
+      background: var(--accent);
+      border: 2.5px solid var(--text-main);
+      border-radius: 16px;
+      cursor: pointer;
+    }
+    .btn-primary:active { transform: scale(0.97); }
+    .btn-primary:disabled { opacity: 0.5; }
+
+    /* --- 遙控器主頁 --- */
+    .player-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--card-color);
+      border: 2.5px solid var(--text-main);
+      border-radius: 18px;
+      padding: 10px 14px;
+    }
+    .player-badge { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 1.05rem; }
+    .header-right { display: flex; align-items: center; gap: 10px; }
+    .status-text { font-size: 0.8rem; font-weight: 700; display: flex; align-items: center; gap: 5px; }
+    .status-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--forest); display: inline-block; }
+
+    .btn-leave {
+      padding: 6px 12px;
+      font-size: 0.8rem;
+      font-weight: 800;
+      font-family: inherit;
+      background: var(--bg-color);
+      color: var(--text-main);
+      border: 2px solid var(--text-main);
+      border-radius: 50px;
+      cursor: pointer;
+    }
+    .btn-leave:active { transform: scale(0.95); }
+
+    /* 隊伍選擇列與操作按鈕 */
+    .team-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .team-actions { display: flex; gap: 6px; }
+    .mini-btn {
+      padding: 4px 10px;
+      font-size: 0.8rem;
+      font-weight: 800;
+      font-family: inherit;
+      background: var(--bg-color);
+      color: var(--text-main);
+      border: 1.8px solid var(--text-main);
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .mini-btn:active { transform: scale(0.94); background: var(--mustard); }
+
+    .team-pills {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .team-pill {
+      flex: 1;
+      min-width: 85px;
+      padding: 8px 10px;
+      border: 2px solid var(--text-main);
+      border-radius: 12px;
+      background: var(--bg-color);
+      font-family: inherit;
+      font-weight: 800;
+      font-size: 0.9rem;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .team-pill.selected {
+      background: var(--text-main);
+      color: #FFF;
+    }
+    .team-dot { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--text-main); flex-shrink: 0; }
+    .team-score-badge {
+      font-size: 0.8rem;
+      font-weight: 900;
+      padding: 2px 7px;
+      border-radius: 50px;
+      background: rgba(34, 34, 34, 0.1);
+      font-variant-numeric: tabular-nums;
+    }
+    .team-pill.selected .team-score-badge {
+      background: var(--accent);
+      color: #FFFFFF;
+    }
+
+    /* 即時戰況橫幅與微震動畫 */
+    .live-status-banner {
+      background: var(--text-main);
+      color: #FFFFFF;
+      border: 2.5px solid var(--text-main);
+      border-radius: 16px;
+      padding: 12px 16px;
+      text-align: center;
+      font-weight: 900;
+      font-size: 1rem;
+      line-height: 1.4;
+      animation: popIn 0.2s ease;
+    }
+
+    @keyframes popIn {
+      from { transform: scale(0.92); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+
+    .shake-effect {
+      animation: phoneShake 0.35s ease;
+    }
+
+    @keyframes phoneShake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-6px); }
+      40% { transform: translateX(6px); }
+      60% { transform: translateX(-4px); }
+      80% { transform: translateX(4px); }
+    }
+
+    /* 超大搶答按鈕 */
+    .buzz-btn {
+      width: 100%;
+      height: 145px;
+      border-radius: 28px;
+      border: 3.5px solid var(--text-main);
+      background: var(--accent);
+      color: #FFF;
+      font-family: inherit;
+      font-size: 2rem;
+      font-weight: 900;
+      letter-spacing: 3px;
+      cursor: pointer;
+      box-shadow: 0 8px 0 var(--text-main);
+      transition: all 0.08s ease;
+    }
+    .buzz-btn:active {
+      transform: translateY(6px);
+      box-shadow: 0 2px 0 var(--text-main);
+    }
+    .buzz-btn:disabled {
+      opacity: 0.7;
+    }
+
+    /* 罐頭音效面板 */
+    .sfx-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .sfx-btn {
+      padding: 14px 10px;
+      border: 2px solid var(--text-main);
+      border-radius: 14px;
+      background: var(--bg-color);
+      font-family: inherit;
+      font-size: 1rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .sfx-btn:active { transform: scale(0.95); background: var(--mustard); }
+
+    /* 彈幕輸入列 */
+    .danmaku-bar { display: flex; gap: 8px; }
+    .danmaku-send {
+      padding: 0 20px;
+      border: 2px solid var(--text-main);
+      border-radius: 14px;
+      background: var(--text-main);
+      color: #FFF;
+      font-weight: 800;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    /* 懸浮操作指引按鈕與視窗 */
+    .floating-help-btn {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: var(--mustard);
+      color: var(--text-main);
+      border: 2.5px solid var(--text-main);
+      font-size: 1.4rem;
+      font-weight: 900;
+      cursor: pointer;
+      z-index: 950;
+      box-shadow: 0 4px 0 var(--text-main);
+    }
+    .floating-help-btn:active {
+      transform: translateY(2px);
+      box-shadow: 0 1px 0 var(--text-main);
+    }
+
+    .help-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(34, 34, 34, 0.72);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 16px;
+      z-index: 1000;
+    }
+
+    .help-modal {
+      background: var(--card-color);
+      border: 3px solid var(--text-main);
+      border-radius: 24px;
+      padding: 24px 20px;
+      width: 100%;
+      max-width: 380px;
+    }
+
+    .help-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 0.9rem;
+      line-height: 1.55;
+      margin-bottom: 18px;
+    }
+
+    .copyright-footer {
+      text-align: center;
+      font-size: 0.72rem;
+      color: var(--text-sub);
+      line-height: 1.5;
+      padding: 4px 8px 60px;
+    }
+
+    .d-none { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="app-container">
+
+    <!-- 畫面 1：加入房間待機頁 -->
+    <section id="joinScreen" class="card">
+      <div class="logo">● VINYL PARTY</div>
+      <p class="subtitle">玩家手機互動遙控器</p>
+
+      <div class="form-group">
+        <label class="form-label">1. 輸入大螢幕 4 碼房號</label>
+        <input type="text" id="roomCodeInput" class="text-input" placeholder="例如：4829" maxlength="4" inputmode="numeric">
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">2. 輸入你的派對暱稱</label>
+        <input type="text" id="nicknameInput" class="text-input" placeholder="例如：小美、歌神" maxlength="10">
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">3. 選擇虛擬頭像</label>
+        <div class="avatar-grid" id="avatarGrid">
+          <button class="avatar-btn selected" data-avatar="🎧">🎧</button>
+          <button class="avatar-btn" data-avatar="🎤">🎤</button>
+          <button class="avatar-btn" data-avatar="🦊">🦊</button>
+          <button class="avatar-btn" data-avatar="🐱">🐱</button>
+          <button class="avatar-btn" data-avatar="👾">👾</button>
+          <button class="avatar-btn" data-avatar="😎">😎</button>
+          <button class="avatar-btn" data-avatar="🦄">🦄</button>
+          <button class="avatar-btn" data-avatar="👽">👽</button>
+        </div>
+      </div>
+
+      <button class="btn-primary" id="joinBtn">🚀 進入派對房間</button>
+    </section>
+
+    <!-- 畫面 2：遙控器主畫面 -->
+    <section id="controllerScreen" class="d-none" style="display:flex; flex-direction:column; gap:14px;">
+      <div class="player-header">
+        <div class="player-badge">
+          <span id="myAvatarDisplay">🎧</span>
+          <span id="myNameDisplay">玩家</span>
+        </div>
+        <div class="header-right">
+          <span class="status-text"><span class="status-dot"></span>已連線</span>
+          <button class="btn-leave" id="backToJoinBtn">🚪 回大廳</button>
+        </div>
+      </div>
+
+      <!-- 選擇、修改與新增隊伍 -->
+      <div class="card" style="padding:16px;">
+        <div class="team-header">
+          <div class="form-label" style="margin-bottom:0;">選擇你的隊伍</div>
+          <div class="team-actions">
+            <button class="mini-btn" id="renameTeamBtn">✏️ 改名</button>
+            <button class="mini-btn" id="addTeamMobileBtn">+ 新增</button>
+          </div>
+        </div>
+        <div class="team-pills" id="mobileTeamList">
+          <span style="font-size:0.85rem; color:var(--text-sub);">同步隊伍中...</span>
+        </div>
+      </div>
+
+      <!-- 即時戰況橫幅（有人搶答或結算時自動顯示） -->
+      <div id="liveStatusBanner" class="live-status-banner d-none"></div>
+
+      <!-- 超大搶答鈕 -->
+      <button class="buzz-btn" id="buzzBtn">🔴 搶答！</button>
+
+      <!-- 罐頭音效面板 -->
+      <div class="card" style="padding:16px;">
+        <div class="form-label" style="margin-bottom:10px;">🔊 罐頭音效起鬨</div>
+        <div class="sfx-grid">
+          <button class="sfx-btn" onclick="sendSfx('clap', '👏')">👏 掌聲</button>
+          <button class="sfx-btn" onclick="sendSfx('cheer', '🎉')">🎉 歡呼</button>
+          <button class="sfx-btn" onclick="sendSfx('wow', '😱')">😱 哇塞</button>
+          <button class="sfx-btn" onclick="sendSfx('wrong', '❌')">❌ 答錯</button>
+        </div>
+      </div>
+
+      <!-- 聊天彈幕區 -->
+      <div class="card" style="padding:16px;">
+        <div class="form-label" style="margin-bottom:10px;">💬 發送大螢幕彈幕</div>
+        <div class="danmaku-bar">
+          <input type="text" id="danmakuInput" class="text-input" placeholder="輸入吐槽或加油..." maxlength="24">
+          <button class="danmaku-send" id="sendDanmakuBtn">送出</button>
+        </div>
+      </div>
+
+      <!-- 底部 iTunes 著作權警示標語 -->
+      <footer class="copyright-footer">
+        ※ 遊戲試聽音檔皆串接自 Apple iTunes，所有音樂著作權均歸原唱片公司與創作者所有，僅供私人派對娛樂使用。
+      </footer>
+    </section>
+
+  </div>
+
+  <!-- 右下角懸浮操作指引按鈕 -->
+  <button id="mobileHelpBtn" class="floating-help-btn" title="操作指引">?</button>
+
+  <!-- 手機端操作指引視窗 -->
+  <div id="mobileHelpOverlay" class="help-overlay d-none">
+    <div class="help-modal">
+      <h2 style="font-size:1.3rem; font-weight:900; margin-bottom:12px; text-align:center;">📖 玩家操作指引</h2>
+      <ul class="help-list">
+        <li><strong>🚀 加入房間：</strong>輸入大螢幕上的 4 碼房號、暱稱並選好頭像即可連線。</li>
+        <li><strong>🚩 切換隊伍：</strong>點擊隊伍按鈕即可換隊，也能按「✏️ 改名」或「+ 新增」同步到大螢幕。</li>
+        <li><strong>🔴 搶答按鈕：</strong>聽到答案立刻按下去！大螢幕會自動暫停音樂並顯示誰搶到。</li>
+        <li><strong>💬 音效與彈幕：</strong>隨時可發送罐頭音效起鬨，或打字在大螢幕刷彈幕。</li>
+        <li><strong>🚪 斷線重連：</strong>若網路不穩，按右上角「回大廳」可保留資料快速重連。</li>
+      </ul>
+      <button class="btn-primary" id="closeMobileHelpBtn" style="padding:12px;">我知道了</button>
+    </div>
+  </div>
+
+  <script>
+    const appContainer = document.querySelector('.app-container');
+    const joinScreen = document.getElementById('joinScreen');
+    const controllerScreen = document.getElementById('controllerScreen');
+    const roomCodeInput = document.getElementById('roomCodeInput');
+    const nicknameInput = document.getElementById('nicknameInput');
+    const joinBtn = document.getElementById('joinBtn');
+    const backToJoinBtn = document.getElementById('backToJoinBtn');
+    const avatarBtns = document.querySelectorAll('.avatar-btn');
+    const myAvatarDisplay = document.getElementById('myAvatarDisplay');
+    const myNameDisplay = document.getElementById('myNameDisplay');
+    const mobileTeamList = document.getElementById('mobileTeamList');
+    const renameTeamBtn = document.getElementById('renameTeamBtn');
+    const addTeamMobileBtn = document.getElementById('addTeamMobileBtn');
+    const liveStatusBanner = document.getElementById('liveStatusBanner');
+    const buzzBtn = document.getElementById('buzzBtn');
+    const danmakuInput = document.getElementById('danmakuInput');
+    const sendDanmakuBtn = document.getElementById('sendDanmakuBtn');
+    const mobileHelpBtn = document.getElementById('mobileHelpBtn');
+    const mobileHelpOverlay = document.getElementById('mobileHelpOverlay');
+    const closeMobileHelpBtn = document.getElementById('closeMobileHelpBtn');
+
+    let peer = null;
+    let conn = null;
+    let myAvatar = '🎧';
+    let myName = '';
+    let myTeamId = null;
+    let myTeamName = '未分隊';
+    let myTeamColor = '#222222';
+    let isManualLeave = false;
+
+    // 觸發震動（Android）＋畫面微震（全平台）
+    function triggerPhoneFeedback(pattern) {
+      if (navigator.vibrate) {
+        navigator.vibrate(pattern);
+      }
+      appContainer.classList.remove('shake-effect');
+      void appContainer.offsetWidth;
+      appContainer.classList.add('shake-effect');
+    }
+
+    // 選擇頭像
+    avatarBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        avatarBtns.forEach(b => b.classList.remove('selected'));
+        btn.classList.add('selected');
+        myAvatar = btn.dataset.avatar;
+      });
+    });
+
+    // 安全切回待機畫面（保留已填好的房號與暱稱，方便秒速重連）
+    function returnToJoinScreen(showAlertMsg = '') {
+      if (conn) { conn.close(); conn = null; }
+      if (peer) { peer.destroy(); peer = null; }
+      liveStatusBanner.classList.add('d-none');
+      buzzBtn.disabled = false;
+      buzzBtn.textContent = '🔴 搶答！';
+      controllerScreen.classList.add('d-none');
+      joinScreen.classList.remove('d-none');
+      joinBtn.textContent = '🚀 進入派對房間';
+      joinBtn.disabled = false;
+      if (showAlertMsg) alert(showAlertMsg);
+    }
+
+    backToJoinBtn.addEventListener('click', () => {
+      isManualLeave = true;
+      returnToJoinScreen();
+    });
+
+    // 加入房間
+    joinBtn.addEventListener('click', () => {
+      const code = roomCodeInput.value.trim();
+      myName = nicknameInput.value.trim() || '神秘玩家';
+
+      if (code.length !== 4) {
+        alert('請輸入大螢幕上顯示的 4 碼數字房號喔！');
+        return;
+      }
+
+      isManualLeave = false;
+      joinBtn.textContent = '⏳ 連線中...';
+      joinBtn.disabled = true;
+
+      peer = new Peer();
+
+      peer.on('open', () => {
+        conn = peer.connect('vinylparty-' + code);
+
+        conn.on('open', () => {
+          myAvatarDisplay.textContent = myAvatar;
+          myNameDisplay.textContent = myName;
+          joinScreen.classList.add('d-none');
+          controllerScreen.classList.remove('d-none');
+          conn.send({ type: 'join', name: myName, avatar: myAvatar });
+        });
+
+        conn.on('data', (data) => {
+          if (data.type === 'syncTeams') {
+            renderMobileTeams(data.teams);
+          } else if (data.type === 'buzzWinner') {
+            liveStatusBanner.style.backgroundColor = data.teamColor || '#222222';
+            liveStatusBanner.textContent = `⚡ ${data.avatar} ${data.name}（${data.teamName}）搶答中！`;
+            liveStatusBanner.classList.remove('d-none');
+            buzzBtn.disabled = true;
+            buzzBtn.textContent = '🔒 等待作答...';
+            triggerPhoneFeedback([100, 50, 100]);
+          } else if (data.type === 'buzzCleared') {
+            liveStatusBanner.classList.add('d-none');
+            buzzBtn.disabled = false;
+            buzzBtn.textContent = '🔴 搶答！';
+          } else if (data.type === 'matchEnded') {
+            liveStatusBanner.style.backgroundColor = '#E05A47';
+            liveStatusBanner.innerHTML = `🏆 ${data.title}<br><span style="font-size:0.85rem; opacity:0.9;">${data.subtitle}</span>`;
+            liveStatusBanner.classList.remove('d-none');
+            buzzBtn.disabled = true;
+            buzzBtn.textContent = '🎉 本局已結算';
+            triggerPhoneFeedback([150, 80, 150, 80, 300]);
+          }
+        });
+
+        conn.on('close', () => {
+          if (!isManualLeave) {
+            returnToJoinScreen('與大螢幕的連線已中斷，請確認房號後重新連線！');
+          }
+        });
+      });
+
+      peer.on('error', () => {
+        returnToJoinScreen('連線失敗！請確認大螢幕已選擇「串聯手機互動」且房號輸入正確。');
+      });
+    });
+
+    // 渲染同步過來的隊伍按鈕與最新分數
+    function renderMobileTeams(teams) {
+      mobileTeamList.innerHTML = '';
+      if (!teams || teams.length === 0) return;
+
+      const currentTeam = teams.find(t => t.id === myTeamId) || teams[0];
+      myTeamId = currentTeam.id;
+      myTeamName = currentTeam.name;
+      myTeamColor = currentTeam.color;
+
+      teams.forEach(team => {
+        const btn = document.createElement('button');
+        btn.className = 'team-pill' + (team.id === myTeamId ? ' selected' : '');
+        btn.innerHTML = `<span class="team-dot" style="background:${team.color}"></span>${team.name}<span class="team-score-badge">${team.score}分</span>`;
+        btn.onclick = () => {
+          myTeamId = team.id;
+          myTeamName = team.name;
+          myTeamColor = team.color;
+          document.querySelectorAll('.team-pill').forEach(p => p.classList.remove('selected'));
+          btn.classList.add('selected');
+        };
+        mobileTeamList.appendChild(btn);
+      });
+    }
+
+    // 手機端修改隊名與新增隊伍
+    renameTeamBtn.addEventListener('click', () => {
+      if (!conn || !conn.open || !myTeamId) return;
+      const newName = prompt(`請輸入「${myTeamName}」的新名稱（最多 8 字）：`, myTeamName);
+      if (newName && newName.trim()) {
+        conn.send({
+          type: 'renameTeam',
+          teamId: myTeamId,
+          newName: newName.trim().slice(0, 8)
+        });
+      }
+    });
+
+    addTeamMobileBtn.addEventListener('click', () => {
+      if (!conn || !conn.open) return;
+      const newName = prompt('請輸入新隊伍名稱（最多 8 字）：');
+      if (newName && newName.trim()) {
+        conn.send({
+          type: 'addTeam',
+          name: newName.trim().slice(0, 8)
+        });
+      }
+    });
+
+    // 按下搶答鈕
+    buzzBtn.addEventListener('click', () => {
+      if (!conn || !conn.open) return;
+      conn.send({
+        type: 'buzz',
+        name: myName,
+        avatar: myAvatar,
+        teamId: myTeamId,
+        teamName: myTeamName,
+        teamColor: myTeamColor
+      });
+      buzzBtn.disabled = true;
+      buzzBtn.textContent = '⚡ 已送出搶答！';
+      setTimeout(() => {
+        if (liveStatusBanner.classList.contains('d-none')) {
+          buzzBtn.disabled = false;
+          buzzBtn.textContent = '🔴 搶答！';
+        }
+      }, 1500);
+    });
+
+    // 發送罐頭音效
+    function sendSfx(soundId, emoji) {
+      if (!conn || !conn.open) return;
+      conn.send({ type: 'sfx', soundId, emoji, name: myName, avatar: myAvatar });
+    }
+
+    // 發送聊天彈幕
+    function sendDanmaku() {
+      const text = danmakuInput.value.trim();
+      if (!text || !conn || !conn.open) return;
+      conn.send({
+        type: 'danmaku',
+        text,
+        name: myName,
+        avatar: myAvatar,
+        teamColor: myTeamColor
+      });
+      danmakuInput.value = '';
+    }
+
+    sendDanmakuBtn.addEventListener('click', sendDanmaku);
+    danmakuInput.addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') sendDanmaku();
+    });
+
+    // 手機端操作指引視窗開關
+    mobileHelpBtn.addEventListener('click', () => {
+      mobileHelpOverlay.classList.remove('d-none');
+    });
+
+    closeMobileHelpBtn.addEventListener('click', () => {
+      mobileHelpOverlay.classList.add('d-none');
+    });
+
+    mobileHelpOverlay.addEventListener('click', (e) => {
+      if (e.target === mobileHelpOverlay) mobileHelpOverlay.classList.add('d-none');
+    });
+
+    // 自動讀取網址上的 ?room=XXXX 並填入房號欄位
+    const urlParams = new URLSearchParams(window.location.search);
+    const roomFromUrl = urlParams.get('room');
+    if (roomFromUrl) {
+      roomCodeInput.value = roomFromUrl.slice(0, 4);
+    }
+  </script>
+</body>
+</html>
