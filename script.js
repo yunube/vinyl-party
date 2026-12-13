@@ -321,7 +321,7 @@ async function fetchRandomLyrics(trackName, artistName) {
 }
 
 // ==========================================
-// 5. 防重複歌手池撈歌、歌手搜尋與洗牌
+// 5. 防重複＋降速防限流歌手池撈歌、歌手搜尋與洗牌
 // ==========================================
 function shuffleArray(list) {
   const newList = [...list];
@@ -343,7 +343,7 @@ function getNormalizedSongKey(artistName, trackName) {
   return `${cleanArtist}_${cleanTitle}`;
 }
 
-async function fetchSongsFromPool(category, artistCount = 8, songsPerArtist = 3, isExpand = false) {
+async function fetchSongsFromPool(category, artistCount = 3, songsPerArtist = 5, isExpand = false) {
   let pool = [];
   if (category === 'all') {
     pool = Object.values(artistPools).flat();
@@ -385,7 +385,8 @@ async function fetchSongsFromPool(category, artistCount = 8, songsPerArtist = 3,
         addedCount++;
       }
     }
-    await new Promise(r => setTimeout(r, 180));
+    // 間隔拉長至 0.5 秒，避免手機行動網路觸發 Apple 限流
+    await new Promise(r => setTimeout(r, 500));
   }
 
   const isForeign = ['動漫神曲', 'K-POP', '西洋金曲'].includes(category);
@@ -410,7 +411,7 @@ setupCategoryBtns.forEach(btn => {
     titleEl.textContent = '⏳ 撈歌中...';
     setupCategoryBtns.forEach(b => b.disabled = true);
 
-    const { songs } = await fetchSongsFromPool(currentCategory, 8, 3, false);
+    const { songs } = await fetchSongsFromPool(currentCategory, 3, 5, false);
 
     titleEl.textContent = originalTitle;
     setupCategoryBtns.forEach(b => b.disabled = false);
@@ -483,7 +484,7 @@ poolExpandBtn.addEventListener('click', async () => {
   poolExpandBtn.textContent = '⏳ 正在補新歌...';
   poolExpandBtn.disabled = true;
 
-  const { songs } = await fetchSongsFromPool(currentCategory, 5, 3, true);
+  const { songs } = await fetchSongsFromPool(currentCategory, 3, 5, true);
   poolExpandBtn.disabled = false;
 
   if (songs.length === 0) {
@@ -1198,7 +1199,7 @@ async function handleYearSearch() {
         }
       });
     }
-    await new Promise(r => setTimeout(r, 180));
+    await new Promise(r => setTimeout(r, 500));
   }
 
   yearSearchBtn.textContent = originalText;
