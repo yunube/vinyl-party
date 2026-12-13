@@ -13,6 +13,11 @@ let activeQuizList = [];
 let currentIndex = 0;
 let isPlaying = false;
 let loadVersion = 0; // 防連點錯亂鎖
+let lastFetchError = ''; // 記錄抓歌失敗原因，方便手機除錯
+
+// 記錄本局已經抽過的歌手與歌曲（防重複專用）
+let usedArtists = new Set();
+let usedSongKeys = new Set();
 
 const TIME_LIMIT = 15;
 let timeLeft = TIME_LIMIT;
@@ -63,6 +68,8 @@ const partyMinutesInput = document.getElementById('partyMinutesInput');
 const setupCategoryBtns = document.querySelectorAll('#setupCategoryGrid .category-card-btn');
 const artistInput = document.getElementById('artistInput');
 const artistSearchBtn = document.getElementById('artistSearchBtn');
+const yearInput = document.getElementById('yearInput');
+const yearSearchBtn = document.getElementById('yearSearchBtn');
 
 const matchStatusBadge = document.getElementById('matchStatusBadge');
 const finishMatchBtn = document.getElementById('finishMatchBtn');
@@ -200,44 +207,65 @@ backToLobbyBtn.addEventListener('click', () => {
 });
 
 // ==========================================
-// 4. 雲端抓取音樂（優先 fetch，退回 JSONP）與隨機歌詞（LRCLIB）
+// 4. 雲端抓取音樂（三層保險：直連 ➔ 代理 ➔ JSONP）與隨機歌詞（LRCLIB）
 // ==========================================
 async function fetchiTunesData(url) {
+  lastFetchError = '';
+
+  // 第 1 層：直接 fetch（逾時放寬到 8 秒，適應行動網路）
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6000);
+    const timer = setTimeout(() => controller.abort(), 8000);
     const res = await fetch(url, { signal: controller.signal });
     clearTimeout(timer);
     if (!res.ok) throw new Error('HTTP ' + res.status);
     return await res.json();
-  } catch (err) {
-    return new Promise((resolve) => {
-      const callbackName = 'itunesCB_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
-      const script = document.createElement('script');
-      const timeout = setTimeout(() => {
-        delete window[callbackName];
-        script.remove();
-        resolve(null);
-      }, 6000);
-
-      window[callbackName] = (data) => {
-        clearTimeout(timeout);
-        delete window[callbackName];
-        script.remove();
-        resolve(data);
-      };
-
-      script.onerror = () => {
-        clearTimeout(timeout);
-        delete window[callbackName];
-        script.remove();
-        resolve(null);
-      };
-
-      script.src = `${url}&callback=${callbackName}`;
-      document.body.appendChild(script);
-    });
+  } catch (err1) {
+    lastFetchError = '直連失敗: ' + err1.message;
   }
+
+  // 第 2 層：若手機瀏覽器擋 CORS，自動改走免費公開代理
+  try {
+    const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const res = await fetch(proxyUrl, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) throw new Error('Proxy HTTP ' + res.status);
+    return await res.json();
+  } catch (err2) {
+    lastFetchError += ' | 代理失敗: ' + err2.message;
+  }
+
+  // 第 3 層：最後退回 JSONP
+  return new Promise((resolve) => {
+    const callbackName = 'itunesCB_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
+    const script = document.createElement('script');
+    const timeout = setTimeout(() => {
+      lastFetchError += ' | JSONP 逾時';
+      delete window[callbackName];
+      script.remove();
+      resolve(null);
+    }, 8000);
+
+    window[callbackName] = (data) => {
+      clearTimeout(timeout);
+      delete window[callbackName];
+      script.remove();
+      resolve(data);
+    };
+
+    script.onerror = () => {
+      lastFetchError += ' | JSONP 遭攔截';
+      clearTimeout(timeout);
+      delete window[callbackName];
+      script.remove();
+      resolve(null);
+    };
+
+    script.src = `${url}&callback=${callbackName}`;
+    document.body.appendChild(script);
+  });
 }
 
 async function fetchFromiTunes(keyword) {
@@ -254,9 +282,9 @@ async function fetchArtistSongs(artistName, limit = 15) {
   const seenTitles = new Set();
   return data.results.filter(song => {
     if (!song.previewUrl) return false;
-    const cleanTitle = song.trackName.toLowerCase().split('(')[0].trim();
-    if (seenTitles.has(cleanTitle)) return false;
-    seenTitles.add(cleanTitle);
+    const cleanKey = getNormalizedSongKey(song.artistName, song.trackName);
+    if (seenTitles.has(cleanKey)) return false;
+    seenTitles.add(cleanKey);
     return true;
   });
 }
@@ -293,7 +321,7 @@ async function fetchRandomLyrics(trackName, artistName) {
 }
 
 // ==========================================
-// 5. 全自動歌手池撈歌（依序防限流）、歌手搜尋與洗牌
+// 5. 防重複歌手池撈歌、歌手搜尋與洗牌
 // ==========================================
 function shuffleArray(list) {
   const newList = [...list];
@@ -304,7 +332,18 @@ function shuffleArray(list) {
   return newList;
 }
 
-async function fetchSongsFromPool(category, artistCount = 4, songsPerArtist = 6) {
+// 嚴格標準化歌名（去掉括號、Live、空白與大小寫，防止同首歌不同版本重複）
+function getNormalizedSongKey(artistName, trackName) {
+  const cleanArtist = (artistName || '').toLowerCase().replace(/\s+/g, '');
+  const cleanTitle = (trackName || '')
+    .toLowerCase()
+    .replace(/[\(\[\（【].*?[\)\]）】]/g, '')
+    .replace(/-.*$/g, '')
+    .replace(/\s+/g, '');
+  return `${cleanArtist}_${cleanTitle}`;
+}
+
+async function fetchSongsFromPool(category, artistCount = 8, songsPerArtist = 3, isExpand = false) {
   let pool = [];
   if (category === 'all') {
     pool = Object.values(artistPools).flat();
@@ -314,14 +353,39 @@ async function fetchSongsFromPool(category, artistCount = 4, songsPerArtist = 6)
 
   if (pool.length === 0) return { songs: [], pickedArtists: [] };
 
-  const pickedArtists = shuffleArray(pool).slice(0, artistCount);
+  // 開新局時清空已抽記憶；加歌時保留記憶
+  if (!isExpand) {
+    usedArtists.clear();
+    usedSongKeys.clear();
+  }
+
+  // 優先挑選還沒抽過的歌手，全都抽過一輪才重置
+  let availableArtists = pool.filter(a => !usedArtists.has(a));
+  if (availableArtists.length < artistCount) {
+    usedArtists.clear();
+    availableArtists = [...pool];
+  }
+
+  const pickedArtists = shuffleArray(availableArtists).slice(0, artistCount);
+  pickedArtists.forEach(a => usedArtists.add(a));
+
   const allSongs = [];
 
-  // 依序抓取並間隔 0.2 秒，避免手機行動網路觸發 iTunes 限流
   for (const artist of pickedArtists) {
-    const songs = await fetchArtistSongs(artist, songsPerArtist);
-    allSongs.push(...songs);
-    await new Promise(r => setTimeout(r, 200));
+    const fetched = await fetchArtistSongs(artist, 15);
+    const shuffled = shuffleArray(fetched);
+    let addedCount = 0;
+
+    for (const song of shuffled) {
+      if (addedCount >= songsPerArtist) break;
+      const key = getNormalizedSongKey(song.artistName, song.trackName);
+      if (!usedSongKeys.has(key)) {
+        usedSongKeys.add(key);
+        allSongs.push(song);
+        addedCount++;
+      }
+    }
+    await new Promise(r => setTimeout(r, 180));
   }
 
   const isForeign = ['動漫神曲', 'K-POP', '西洋金曲'].includes(category);
@@ -346,13 +410,13 @@ setupCategoryBtns.forEach(btn => {
     titleEl.textContent = '⏳ 撈歌中...';
     setupCategoryBtns.forEach(b => b.disabled = true);
 
-    const { songs } = await fetchSongsFromPool(currentCategory, 4, 6);
+    const { songs } = await fetchSongsFromPool(currentCategory, 8, 3, false);
 
     titleEl.textContent = originalTitle;
     setupCategoryBtns.forEach(b => b.disabled = false);
 
     if (songs.length === 0) {
-      alert('暫時沒有抓到歌曲，請確認網路連線後再試一次喔！');
+      alert(`暫時沒有抓到歌曲！\n除錯訊息：${lastFetchError || '無回傳資料'}`);
       return;
     }
 
@@ -372,13 +436,13 @@ async function handleArtistSearch() {
   artistSearchBtn.textContent = '⏳ 搜尋中...';
   artistSearchBtn.disabled = true;
 
-  const songs = await fetchArtistSongs(artistName, 15);
+  const songs = await fetchArtistSongs(artistName, 20);
 
   artistSearchBtn.textContent = originalText;
   artistSearchBtn.disabled = false;
 
   if (songs.length === 0) {
-    alert(`找不到「${artistName}」的試聽歌曲，可以換個關鍵字試試看！`);
+    alert(`找不到「${artistName}」的試聽歌曲！\n除錯訊息：${lastFetchError || '無符合結果'}`);
     return;
   }
 
@@ -411,7 +475,7 @@ shuffleBtn.addEventListener('click', () => {
 
 poolExpandBtn.addEventListener('click', async () => {
   if (currentCategory === 'custom') {
-    alert('目前是單一歌手專屬模式，若要使用歌手池加歌，請先點「換曲庫」選擇主題分類喔！');
+    alert('目前是專屬歌手或年份模式，若要使用歌手池加歌，請先點「換曲庫」選擇主題分類喔！');
     return;
   }
 
@@ -419,23 +483,20 @@ poolExpandBtn.addEventListener('click', async () => {
   poolExpandBtn.textContent = '⏳ 正在補新歌...';
   poolExpandBtn.disabled = true;
 
-  const { songs } = await fetchSongsFromPool(currentCategory, 3, 8);
+  const { songs } = await fetchSongsFromPool(currentCategory, 5, 3, true);
   poolExpandBtn.disabled = false;
 
-  const existingKeys = new Set(activeQuizList.map(item => item.keyword));
-  const uniqueNewSongs = songs.filter(item => !existingKeys.has(item.keyword));
-
-  if (uniqueNewSongs.length === 0) {
+  if (songs.length === 0) {
     poolExpandBtn.textContent = originalText;
-    alert('這次撈到的歌都在清單裡囉，可以再按一次抽其他歌手！');
+    alert(`這次沒有補到新歌！\n除錯訊息：${lastFetchError || '抽到的歌都已在清單中'}`);
     return;
   }
 
-  activeQuizList = shuffleArray([...activeQuizList, ...uniqueNewSongs]);
+  activeQuizList = shuffleArray([...activeQuizList, ...songs]);
   currentIndex = 0;
   loadQuestion(currentIndex);
 
-  poolExpandBtn.textContent = `✨ 已擴充 +${uniqueNewSongs.length} 首！`;
+  poolExpandBtn.textContent = `✨ 已擴充 +${songs.length} 首！`;
   setTimeout(() => { poolExpandBtn.textContent = originalText; }, 2000);
 });
 
@@ -1101,6 +1162,70 @@ closeHelpBtn.addEventListener('click', () => {
 helpOverlay.addEventListener('click', (e) => {
   if (e.target === helpOverlay) helpOverlay.classList.add('d-none');
 });
+
+// ==========================================
+// 13. 指定年份題庫挑戰
+// ==========================================
+async function handleYearSearch() {
+  if (!yearInput || !yearSearchBtn) return;
+  const year = yearInput.value.trim();
+  if (!/^\d{4}$/.test(year) || year < 1970 || year > 2026) {
+    alert('請輸入正確的 4 碼西元年份（例如：2016）喔！');
+    return;
+  }
+
+  const originalText = yearSearchBtn.textContent;
+  yearSearchBtn.textContent = '⏳ 撈歌中...';
+  yearSearchBtn.disabled = true;
+
+  const queries = [`${year}`, `華語 ${year}`, `pop ${year}`];
+  const matchedSongs = [];
+  usedSongKeys.clear();
+
+  for (const q of queries) {
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=song&country=TW&limit=50`;
+    const data = await fetchiTunesData(url);
+    if (data && data.results) {
+      data.results.forEach(song => {
+        if (!song.previewUrl || !song.releaseDate) return;
+        const releaseYear = new Date(song.releaseDate).getFullYear();
+        if (String(releaseYear) === year) {
+          const key = getNormalizedSongKey(song.artistName, song.trackName);
+          if (!usedSongKeys.has(key)) {
+            usedSongKeys.add(key);
+            matchedSongs.push(song);
+          }
+        }
+      });
+    }
+    await new Promise(r => setTimeout(r, 180));
+  }
+
+  yearSearchBtn.textContent = originalText;
+  yearSearchBtn.disabled = false;
+
+  if (matchedSongs.length === 0) {
+    alert(`找不到 ${year} 年的試聽歌曲！\n除錯訊息：${lastFetchError || '無符合年份的試聽檔'}`);
+    return;
+  }
+
+  currentCategory = 'custom';
+  activeQuizList = shuffleArray(matchedSongs).map(song => ({
+    category: `${year} 年金曲`,
+    keyword: `${song.artistName} ${song.trackName}`,
+    type: 'random',
+    prefetchedSong: song
+  }));
+
+  enterGameScreen();
+}
+
+if (yearSearchBtn && yearInput) {
+  yearSearchBtn.addEventListener('click', handleYearSearch);
+  yearInput.addEventListener('keypress', (e) => {
+    if (e.key === 'Enter') handleYearSearch();
+  });
+}
 
 // 初始化預設隊伍計分板
 renderScoreboard();
