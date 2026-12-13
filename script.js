@@ -200,63 +200,64 @@ backToLobbyBtn.addEventListener('click', () => {
 });
 
 // ==========================================
-// 4. 雲端抓取音樂（iTunes JSONP）與隨機歌詞（LRCLIB）
+// 4. 雲端抓取音樂（優先 fetch，退回 JSONP）與隨機歌詞（LRCLIB）
 // ==========================================
-function fetchFromiTunes(keyword) {
-  return new Promise((resolve) => {
-    const callbackName = 'itunesCallback_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
-    const script = document.createElement('script');
+async function fetchiTunesData(url) {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return await res.json();
+  } catch (err) {
+    return new Promise((resolve) => {
+      const callbackName = 'itunesCB_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
+      const script = document.createElement('script');
+      const timeout = setTimeout(() => {
+        delete window[callbackName];
+        script.remove();
+        resolve(null);
+      }, 6000);
 
-    window[callbackName] = (data) => {
-      delete window[callbackName];
-      script.remove();
-      resolve(!data.results || data.results.length === 0 ? null : data.results[0]);
-    };
+      window[callbackName] = (data) => {
+        clearTimeout(timeout);
+        delete window[callbackName];
+        script.remove();
+        resolve(data);
+      };
 
-    script.onerror = () => {
-      delete window[callbackName];
-      script.remove();
-      resolve(null);
-    };
+      script.onerror = () => {
+        clearTimeout(timeout);
+        delete window[callbackName];
+        script.remove();
+        resolve(null);
+      };
 
-    script.src = `https://itunes.apple.com/search?term=${encodeURIComponent(keyword)}&media=music&entity=song&country=TW&limit=1&callback=${callbackName}`;
-    document.body.appendChild(script);
-  });
+      script.src = `${url}&callback=${callbackName}`;
+      document.body.appendChild(script);
+    });
+  }
 }
 
-function fetchArtistSongs(artistName, limit = 15) {
-  return new Promise((resolve) => {
-    const callbackName = 'itunesArtist_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
-    const script = document.createElement('script');
+async function fetchFromiTunes(keyword) {
+  const url = `https://itunes.apple.com/search?term=${encodeURIComponent(keyword)}&media=music&entity=song&country=TW&limit=1`;
+  const data = await fetchiTunesData(url);
+  return (!data || !data.results || data.results.length === 0) ? null : data.results[0];
+}
 
-    window[callbackName] = (data) => {
-      delete window[callbackName];
-      script.remove();
-      if (!data.results || data.results.length === 0) {
-        resolve([]);
-        return;
-      }
+async function fetchArtistSongs(artistName, limit = 15) {
+  const url = `https://itunes.apple.com/search?term=${encodeURIComponent(artistName)}&media=music&entity=song&country=TW&limit=${limit}`;
+  const data = await fetchiTunesData(url);
+  if (!data || !data.results || data.results.length === 0) return [];
 
-      const seenTitles = new Set();
-      const validSongs = data.results.filter(song => {
-        if (!song.previewUrl) return false;
-        const cleanTitle = song.trackName.toLowerCase().split('(')[0].trim();
-        if (seenTitles.has(cleanTitle)) return false;
-        seenTitles.add(cleanTitle);
-        return true;
-      });
-
-      resolve(validSongs);
-    };
-
-    script.onerror = () => {
-      delete window[callbackName];
-      script.remove();
-      resolve([]);
-    };
-
-    script.src = `https://itunes.apple.com/search?term=${encodeURIComponent(artistName)}&media=music&entity=song&country=TW&limit=${limit}&callback=${callbackName}`;
-    document.body.appendChild(script);
+  const seenTitles = new Set();
+  return data.results.filter(song => {
+    if (!song.previewUrl) return false;
+    const cleanTitle = song.trackName.toLowerCase().split('(')[0].trim();
+    if (seenTitles.has(cleanTitle)) return false;
+    seenTitles.add(cleanTitle);
+    return true;
   });
 }
 
@@ -292,7 +293,7 @@ async function fetchRandomLyrics(trackName, artistName) {
 }
 
 // ==========================================
-// 5. 全自動歌手池撈歌、歌手搜尋與洗牌
+// 5. 全自動歌手池撈歌（依序防限流）、歌手搜尋與洗牌
 // ==========================================
 function shuffleArray(list) {
   const newList = [...list];
@@ -314,14 +315,19 @@ async function fetchSongsFromPool(category, artistCount = 4, songsPerArtist = 6)
   if (pool.length === 0) return { songs: [], pickedArtists: [] };
 
   const pickedArtists = shuffleArray(pool).slice(0, artistCount);
-  const results = await Promise.all(
-    pickedArtists.map(artist => fetchArtistSongs(artist, songsPerArtist))
-  );
+  const allSongs = [];
+
+  // 依序抓取並間隔 0.2 秒，避免手機行動網路觸發 iTunes 限流
+  for (const artist of pickedArtists) {
+    const songs = await fetchArtistSongs(artist, songsPerArtist);
+    allSongs.push(...songs);
+    await new Promise(r => setTimeout(r, 200));
+  }
 
   const isForeign = ['動漫神曲', 'K-POP', '西洋金曲'].includes(category);
   const label = category === 'all' ? '全部隨機' : category;
 
-  const songs = results.flat().map(song => ({
+  const songs = allSongs.map(song => ({
     category: label,
     keyword: `${song.artistName} ${song.trackName}`,
     type: isForeign ? 'song' : 'random',
