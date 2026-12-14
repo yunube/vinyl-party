@@ -1183,6 +1183,23 @@ body {
     max-width: 380px;
   }
 }
+/* 指定年份挑戰：四格整齊排版 */
+.year-search-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.year-select {
+  cursor: pointer;
+  appearance: auto;
+}
+
+@media (max-width: 560px) {
+  .year-search-grid {
+    grid-template-columns: 1fr;
+  }
+}
 
 .d-none {
   display: none !important;
